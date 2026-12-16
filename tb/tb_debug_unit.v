@@ -91,8 +91,12 @@ module tb_debug_unit;
             @(negedge clk);
             r_data   = b;
             rx_empty = 1'b0;
-            @(posedge clk);
-            while (!rd) @(posedge clk);
+            #1;
+            while (!rd) begin       // se mira rd lejos del flanco
+                @(negedge clk);
+                #1;
+            end
+            @(posedge clk);         // en este flanco la Debug Unit lo lee
             #1 rx_empty = 1'b1;
         end
     endtask
