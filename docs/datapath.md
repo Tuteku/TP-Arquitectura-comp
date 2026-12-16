@@ -131,4 +131,4 @@ La salida del multiplexor ForwardB alimenta tres cosas: el multiplexor ALUSrc, e
 | `dmem` | MEM | Memoria de datos en 4 bancos de bytes, puerto extra para la Debug Unit |
 | `load_store_unit` | MEM | Máscara de escritura y alineación/extensión de loads |
 
-Los latches se implementan directamente en `cpu` (o en un módulo `pipeline_regs`) con los nombres de campo de [latches.md](latches.md).
+Los latches se implementan directamente en `cpu`, sin un módulo `pipeline_regs`, con los nombres de campo de [latches.md](latches.md). Cada latch tiene su propio `always`: IF/ID e ID/EX los completa M2-2 y EX/MEM y MEM/WB M2-3, así las dos etapas se pueden escribir en paralelo sin tocar las mismas líneas.
