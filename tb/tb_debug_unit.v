@@ -3,10 +3,11 @@
 // Verifica debug_unit sin la UART: tasks que ponen bytes en r_data/rx_empty y
 // guardan lo que sale por w_data/wr. tx_full se queda en 1 unos ciclos después
 // de cada wr, como si el transmisor estuviera ocupado. Un procesador falso
-// levanta o_halt después de HALT_EN ciclos con cpu_enable (verificacion.md).
+// levanta o_halt después de halt_en ciclos con cpu_enable (verificacion.md).
+// "cargado" se fuerza desde el test bench hasta que exista el comando L (M5-2).
 
 module tb_debug_unit;
-    localparam HALT_EN = 5;
+    localparam WATCHDOG = 20;
 
     reg          clk;
     reg          reset;
@@ -27,9 +28,11 @@ module tb_debug_unit;
 
     // Procesador falso: cuenta ciclos habilitados y levanta halt
     integer      ciclos_cpu;
-    wire         halt = (ciclos_cpu >= HALT_EN);
+    integer      halt_en;
+    reg          ilegal;
+    wire         halt = (ciclos_cpu >= halt_en);
 
-    debug_unit u_debug_unit (
+    debug_unit #(.WATCHDOG_CYCLES(WATCHDOG)) u_debug_unit (
         .i_clk(clk),
         .i_reset(reset),
         .i_r_data(r_data),
@@ -55,7 +58,7 @@ module tb_debug_unit;
         .i_exmem(112'd0),
         .i_memwb(107'd0),
         .i_halt(halt),
-        .i_halt_illegal(1'b0),
+        .i_halt_illegal(ilegal),
         .i_dmem_write(1'b0),
         .i_dmem_waddr(8'd0)
     );
@@ -131,7 +134,30 @@ module tb_debug_unit;
         end
     endtask
 
+    // Reinicia el procesador falso con un nuevo programa
+    task programa(input integer n, input il);
+        begin
+            @(negedge clk);
+            ciclos_cpu = 0;
+            halt_en    = n;
+            ilegal     = il;
+        end
+    endtask
+
+    // Compara el contador de ciclos de la Debug Unit
+    task check_ciclos(input integer esperado);
+        begin
+            if (u_debug_unit.ciclos !== esperado || ciclos_cpu !== esperado) begin
+                $display("  ERROR ciclos: debug_unit %0d, cpu %0d (esperado %0d)",
+                         u_debug_unit.ciclos, ciclos_cpu, esperado);
+                errores = errores + 1;
+            end
+        end
+    endtask
+
     initial begin
+        halt_en  = 5;
+        ilegal   = 1'b0;
         errores  = 0;
         rx_cnt   = 0;
         espera   = 0;
@@ -155,6 +181,49 @@ module tb_debug_unit;
         enviar("P");   check(1, 8'h4B, 8'h00);
         enviar("P");   check(1, 8'h4B, 8'h00);
         enviar("q");   check(2, 8'h45, 8'h01);
+        enviar("P");   check(1, 8'h4B, 8'h00);
+
+        // R y S sin programa cargado
+        enviar("R");   check(2, 8'h45, 8'h03);
+        enviar("S");   check(2, 8'h45, 8'h03);
+        check_ciclos(0);
+
+        force u_debug_unit.cargado = 1'b1;
+
+        // R hasta HALT
+        programa(5, 0);
+        enviar("R");   check(2, 8'hA5, 8'h02);
+        check_ciclos(5);
+
+        // R o S con el programa terminado: 0x05 y el contador no cambia
+        enviar("R");   check(2, 8'hA5, 8'h05);
+        enviar("S");   check(2, 8'hA5, 8'h05);
+        check_ciclos(5);
+
+        // R hasta una instrucción ilegal
+        force u_debug_unit.ciclos = 32'd0;
+        release u_debug_unit.ciclos;
+        programa(3, 1);
+        enviar("R");   check(2, 8'hA5, 8'h03);
+        check_ciclos(3);
+
+        // R hasta el watchdog
+        force u_debug_unit.ciclos = 32'd0;
+        release u_debug_unit.ciclos;
+        programa(1000, 0);
+        enviar("R");   check(2, 8'hA5, 8'h04);
+        check_ciclos(WATCHDOG);
+
+        // S: un ciclo por comando, el último termina con HALT
+        force u_debug_unit.ciclos = 32'd0;
+        release u_debug_unit.ciclos;
+        programa(3, 0);
+        enviar("S");   check(2, 8'hA5, 8'h01);  check_ciclos(1);
+        enviar("S");   check(2, 8'hA5, 8'h01);  check_ciclos(2);
+        enviar("S");   check(2, 8'hA5, 8'h02);  check_ciclos(3);
+        enviar("S");   check(2, 8'hA5, 8'h05);  check_ciclos(3);
+
+        // Después de ejecutar sigue respondiendo Ping
         enviar("P");   check(1, 8'h4B, 8'h00);
 
         if (errores == 0)
