@@ -79,6 +79,18 @@ Por ser little-endian, `sw` de `0x11223344` en `0x000` deja `0x44` en el byte `0
 
 Las cifras de LUTs son estimaciones; el número real sale del reporte de utilización cuando se sintetice la memoria en M1.
 
+**Medido (DMEM, M1-8).** `dmem` sintetizada sola (out-of-context, `xc7a35tcpg236-1`, Vivado 2025.2) con sus dos puertos de lectura (MEM y Debug Unit):
+
+| Recurso | Usado |
+|---|---|
+| LUT como RAM distribuida | 384 (`RAM64M` × 24 por banco de 256 × 8, inferidos por el atributo `ram_style`) |
+| LUT como lógica | 119 (multiplexores de los bloques de 64 palabras y del puerto de escritura) |
+| Total de LUTs | 503 de 20 800 (2,4 %) |
+| Flip-flops | 0 |
+| Block RAM | 0 |
+
+Vivado la infiere como LUTRAM, no como BRAM ni como flip-flops. Cada banco ocupa 96 LUTs de memoria: 4 bloques de 64 palabras × 8 bits × 3 LUTs. Son más que los 2 por bit que suponía la estimación (128 LUTs por puerto de lectura), porque Vivado arma cada bit con primitivas `RAM64M` y les suma una copia para el puerto de escritura. Aun así, el total queda dentro del rango estimado para las dos memorias juntas.
+
 **IP core o memoria inferida (si se usara BRAM):**
 
 | | IP core (Block Memory Generator) | Inferida desde Verilog |
